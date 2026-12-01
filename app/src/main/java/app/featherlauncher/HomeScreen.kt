@@ -237,6 +237,23 @@ class HomeScreen(
         bindAll()
     }
 
+    /**
+     * The grid changed (the size setting, the dock, or the screen): everything is fitted to it
+     * and laid out again, the pages made anew with its columns and rows.
+     */
+    fun regrid() {
+        if (lent) return
+        finishResize()
+        workspace.fitTo(Workspace.COLS, Workspace.ROWS)
+        workspace.removeEmptyPages()
+        workspace.save()
+        views.values.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        views.clear()
+        while (pages.pageCount > 0) pages.removeViewAt(pages.pageCount - 1)
+        dock.cols = Workspace.DOCK_COLS
+        bindAll()
+    }
+
     /** Puts every item's view in its cell, creating views as needed and reusing the rest. */
     fun bindAll() {
         if (lent) return
@@ -280,6 +297,7 @@ class HomeScreen(
         for (i in 0 until pages.pageCount) pages.page(i).apply {
             names = prefs.showLabels
             iconDp = homeIcon()
+            nameScale = Workspace.grid.nameScale
         }
         sizeDock()
         pages.updateFocusability()
@@ -315,14 +333,14 @@ class HomeScreen(
             val badge = item.apps.mapNotNull(repo::find).distinctBy { it.packageName }
                 .filter { !limits.isLocked(it.packageName, now) }.sumOf { prefs.badgeCount(it.packageName) }
             view.bind(folderIcon(item), item.label ?: FOLDER_NAME, showLabel, badge = badge,
-                iconDp = homeIcon())
+                iconDp = homeIcon(), nameScale = Workspace.grid.nameScale)
         } else {
             val entry = repo.find(item.ref)
             view.bind(entry?.let(repo::icon), item.label ?: entry?.label.orEmpty(), showLabel,
                 locked = entry != null && limits.isLocked(entry.packageName, now),
                 isNew = entry != null && newApps.isNew(entry),
                 badge = entry?.let { prefs.badgeCount(it.packageName) } ?: 0,
-                iconDp = homeIcon())
+                iconDp = homeIcon(), nameScale = Workspace.grid.nameScale)
         }
     }
 
@@ -330,13 +348,21 @@ class HomeScreen(
     private fun homeIcon() = Workspace.icon(prefs.showLabels)
 
     /**
-     * The dock is always [Ui.DOCK_HEIGHT] tall, as on iOS (less on a narrow screen, see
-     * [Workspace.dockHeight]): bigger icons have less room around them. The room from its
-     * edges to the icons is the same on every side.
+     * The dock is [Workspace.dockHeight] tall whatever the icons, as on iOS: bigger icons have
+     * less room around them. The room from its edges to the icons is the same on every side.
+     * Turned off, it's gone and its apps wait in it; the page dots keep its bottom margin.
      */
     private fun sizeDock() {
+        dock.visibility = if (Workspace.grid.dock) View.VISIBLE else View.GONE
+        (dots.layoutParams as ViewGroup.MarginLayoutParams).let { lp ->
+            val margin = if (Workspace.grid.dock) 0 else dp(16)
+            if (lp.bottomMargin != margin) {
+                lp.bottomMargin = margin
+                dots.layoutParams = lp
+            }
+        }
         val icon = homeIcon()
-        val gap = (Workspace.dockHeight(prefs.showLabels) - icon) / 2
+        val gap = (Workspace.dockHeight() - icon) / 2
         dock.edgeGap = dp(gap)
         dock.iconSize = dp(icon)
         dock.boxDp = icon + 2 * AppIconView.INSET
@@ -619,6 +645,7 @@ class HomeScreen(
         val page = newPage()
         page.names = prefs.showLabels
         page.iconDp = homeIcon()
+        page.nameScale = Workspace.grid.nameScale
         val limits = AppLimits.get(activity)
         val newApps = NewApps.get(activity)
         val now = System.currentTimeMillis()
@@ -768,10 +795,7 @@ class HomeScreen(
         }
         overlays.showSheet("Rename", column)
         field.requestFocus()
-        field.post {
-            activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        field.post { Ui.showKeyboard(field) }
     }
 
     // region Folders
@@ -1247,7 +1271,7 @@ class HomeScreen(
                 }
                 y + dy < 0 -> null
                 // Below the page: into the dock, for an app or folder.
-                y + dy > rows - h -> if (w == 1 && h == 1) Triple(Workspace.DOCK, x.coerceAtMost(dockLast()), 0) else null
+                y + dy > rows - h -> if (w == 1 && h == 1 && dock.isShown) Triple(Workspace.DOCK, x.coerceAtMost(dockLast()), 0) else null
                 else -> Triple(page, x + dx, y + dy)
             }
         }
@@ -1392,7 +1416,8 @@ class HomeScreen(
                 return
             }
 
-            val dockRect = rectInRoot(dock)
+            // Turned off, the dock is no place to drop; the page reaches down to its margin.
+            val dockRect = if (dock.isShown) rectInRoot(dock) else Rect(0, root.height, root.width, root.height)
             val inDock = dockRect.contains(x.toInt(), y.toInt())
             // The dock lights up with an outline while the item is over it.
             // Only when it changes: a new fade on every move kept one running all through the drag.
@@ -2474,7 +2499,7 @@ class HomeScreen(
     fun focusDockStart(fromTouch: Boolean = false): Boolean {
         val order = workspace.items.filter { it.inDock }.sortedBy { it.x } +
             workspace.items.filter { it.page == pages.currentPage }.sortedWith(compareBy({ it.y }, { it.x }))
-        val first = order.firstNotNullOfOrNull { item -> views[item.id]?.takeIf { it.isFocusable && it.visibility == View.VISIBLE } }
+        val first = order.firstNotNullOfOrNull { item -> views[item.id]?.takeIf { it.isFocusable && it.isShown } }
             ?: return false
         return if (fromTouch) first.requestFocusFromTouch() else first.requestFocus()
     }
@@ -2491,7 +2516,7 @@ class HomeScreen(
     }
 
     private fun itemsOn(page: Int): List<View> = workspace.items.filter { it.page == page }
-        .mapNotNull { views[it.id] }.filter { it.isFocusable && it.visibility == View.VISIBLE }
+        .mapNotNull { views[it.id] }.filter { it.isFocusable && it.visibility == View.VISIBLE && (page != Workspace.DOCK || dock.isShown) }
 
     /** Scrolls what can scroll inside [view] up or down by most of its height. Returns false when nothing can go further. */
     private fun scrollIn(view: View, direction: Int): Boolean {
@@ -2557,7 +2582,7 @@ class HomeScreen(
         private const val RING_GONE_BY = 0.3f
         /** How close to a side edge (dp) the finger counts as over that side's sliver. */
         private const val EDGE_HIT = 28
-        private const val FOLDER_NAME = "Folder"
+        const val FOLDER_NAME = "Folder"
         private const val FOLDER_COLS = 4
         private const val TOOLBAR_PADDING = 6
         /** How long a dragged app hovers over a spot before icons there make room. */

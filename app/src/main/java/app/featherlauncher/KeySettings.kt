@@ -46,7 +46,8 @@ class KeySettings(private val s: SettingsActivity) {
 
     fun build(p: Palette) {
         val content = s.content
-        if (!LauncherService.isEnabled(s)) {
+        // Asked for once there's a shortcut that needs it, not before.
+        if (shortcuts.list.isNotEmpty() && !LauncherService.isEnabled(s)) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
                 Components.row(s, p, R.drawable.ic_unlock, "Accessibility access", "Off", color = p.danger,
@@ -55,14 +56,14 @@ class KeySettings(private val s: SettingsActivity) {
                 },
             )))
             content.addView(Components.footnote(s, p,
-                "Allow accessibility access to use key shortcuts and hold number keys for actions instead of speed dial. Open ${s.getString(R.string.app_name)} in Accessibility and turn it on."))
+                "Key shortcuts need this. In Accessibility, open ${s.getString(R.string.app_name)} and turn it on."))
         }
 
         content.addView(s.heading(p, "Gestures"))
         content.addView(s.spacer())
         val down = listOf("Smart Search", "Notifications")
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_swipe, "Swipe down", down[if (prefs.swipeDownSearch) 0 else 1],
+            Components.row(s, p, 0, "Swipe down", down[if (prefs.swipeDownSearch) 0 else 1],
                 chevron = true, inset = Ui.SPACE_L) {
                 Components.choiceSheet(s, p, s.overlays, "Swipe down on the home screen", down.map { it to null },
                     if (prefs.swipeDownSearch) 0 else 1) {
@@ -160,9 +161,9 @@ class KeySettings(private val s: SettingsActivity) {
 
         content.addView(s.spacer())
         content.addView(Components.group(s, p, listOf(
-            Components.row(s, p, R.drawable.ic_keyboard, "Key", keyLabel(draft) ?: "Choose",
+            Components.row(s, p, 0, "Key", keyLabel(draft) ?: "Choose",
                 chevron = true, inset = Ui.SPACE_L) { captureKey(draft) },
-            Components.row(s, p, draft.action?.type?.icon ?: R.drawable.ic_hotkey, "Action",
+            Components.row(s, p, 0, "Action",
                 draft.action?.let { KeyShortcuts.describe(it, ::appLabel) } ?: "Choose", chevron = true, inset = Ui.SPACE_L) {
                 pickAction("Choose an action", draft.action) { picked ->
                     draft.action = picked
@@ -192,36 +193,36 @@ class KeySettings(private val s: SettingsActivity) {
         if (draft.scope == Scope.APP) {
             content.addView(s.spacer())
             content.addView(Components.group(s, p, listOf(
-                Components.row(s, p, R.drawable.ic_app_list, "App", draft.app?.let(::packageLabel) ?: "Choose",
+                Components.row(s, p, 0, "App", draft.app?.let(::packageLabel) ?: "Choose",
                     chevron = true, inset = Ui.SPACE_L) { pickScopeApp(draft) },
             )))
         }
         explain(draft)?.let { content.addView(Components.footnote(s, p, it)) }
 
-        val asShortcut = key?.let { KeyShortcut(it, draft.press, draft.action ?: KeyAction(ActionType.FLASHLIGHT), draft.scope, draft.keyCode2, draft.app) }
+        // The app only counts for One app, as when it's saved, so the check finds what saving replaces.
+        val asShortcut = key?.let { KeyShortcut(it, draft.press, draft.action ?: KeyAction(ActionType.FLASHLIGHT), draft.scope, draft.keyCode2,
+            draft.app.takeIf { draft.scope == Scope.APP }) }
         val conflict = asShortcut?.let { sc -> shortcuts.list.firstOrNull { it != draft.original && shortcuts.sameTrigger(it, sc) } }
-        if (conflict != null) {
-            content.addView(Components.footnote(s, p,
-                "${KeyShortcuts.describe(conflict)} already does ${KeyShortcuts.describe(conflict.action, ::appLabel).replaceFirstChar { it.lowercase() }} here. Saving replaces it."))
-        }
+        val replaces = conflict?.let { "${KeyShortcuts.describe(it)} is already set to ${KeyShortcuts.describe(it.action, ::appLabel)}." }
 
         val ready = key != null && draft.action != null && (draft.scope != Scope.APP || draft.app != null)
-        content.addView(LinearLayout(s).apply {
+        s.barAction("Save") {
+            if (!ready) {
+                Toast.makeText(s, when {
+                    key == null -> "Choose a key first"
+                    draft.action == null -> "Choose an action first"
+                    else -> "Choose the app it works in"
+                }, Toast.LENGTH_SHORT).show()
+                return@barAction
+            }
+            // Replacing another shortcut can't be undone, so it's asked first.
+            if (replaces != null) s.confirm("Replace shortcut?", replaces, "Replace", "Cancel") { save(draft) }
+            else save(draft)
+        }
+        if (draft.original != null) content.addView(LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(s.dp(Ui.SPACE_L), s.dp(Ui.SPACE_XL), s.dp(Ui.SPACE_L), 0)
-            addView(Components.pillButton(s, if (draft.original == null) "Add shortcut" else "Save",
-                if (ready) p.accent else p.surfaceHigh, if (ready) p.onAccent else p.textTertiary) {
-                if (!ready) {
-                    Toast.makeText(s, when {
-                        key == null -> "Choose a key first"
-                        draft.action == null -> "Choose an action first"
-                        else -> "Choose the app it works in"
-                    }, Toast.LENGTH_SHORT).show()
-                    return@pillButton
-                }
-                save(draft)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)))
-            if (draft.original != null) {
+            run {
                 addView(TextView(s).apply {
                     text = "Delete shortcut"
                     gravity = Gravity.CENTER
@@ -229,8 +230,12 @@ class KeySettings(private val s: SettingsActivity) {
                     background = Ui.pressable(s, Ui.RADIUS_PILL)
                     isFocusable = true
                     setOnClickListener {
-                        shortcuts.remove(draft.original)
-                        s.closeEditor()
+                        val original = draft.original
+                        s.confirm("Delete shortcut?",
+                            "${KeyShortcuts.describe(original)} · ${KeyShortcuts.describe(original.action, ::appLabel)}", "Delete", "Cancel") {
+                            shortcuts.remove(original)
+                            s.closeEditor()
+                        }
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(48)).apply { topMargin = s.dp(Ui.SPACE_S) })
             }
@@ -256,10 +261,12 @@ class KeySettings(private val s: SettingsActivity) {
             KeyShortcuts.typesInTextBoxes(key) -> "A quick press of $name still types it in text boxes, but its other uses in apps won't work."
             else -> "In other apps, a quick press of $name will no longer perform its normal action. To preserve that action elsewhere, choose Home screen or One app."
         }
-        // The home screen has no text box.
+        // The home screen has no text box. Other keyboards need every number press; Feather
+        // Keyboard runs the shortcut itself.
         val typing = when {
             !number || draft.scope == Scope.HOME -> null
-            else -> "This shortcut doesn't run while you're typing in a text box."
+            app.featherlauncher.keyboard.KeyboardSettings.isSelected(s) -> "It also runs while you're typing. To type $name, switch to 123 with #."
+            else -> "This shortcut doesn't run while you're typing in a text box, unless you use Feather Keyboard."
         }
         return listOfNotNull(press, typing).joinToString(" ").ifEmpty { null }
     }

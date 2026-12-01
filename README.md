@@ -1,4 +1,9 @@
-# Feather Launcher
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" width="360" alt="Feather Launcher">
+  </picture>
+</h1>
 
 A light, fast and beautiful Android home screen. It's a pleasure to use on any phone, and it's especially good on phones with a hardware number keypad (T9), where most launchers fall apart.
 
@@ -33,6 +38,12 @@ Plain Kotlin and platform Views, no AndroidX and no third-party libraries, so it
 - Every screen works with the arrow keys and OK, with a clear highlight. Hold OK on anything for its menu, and move icons, widgets, categories and apps with the arrows.
 - Hold a number to open its app. Hold Up for search, Down for the app list, Left and Right for pages and categories.
 - Key shortcuts: press, hold, double press or two keys together, in all apps, the home screen or one app. Open apps, call people, toggle the flashlight, switch keyboards and more.
+
+**Feather Keyboard**
+- One keyboard for the keypad and the screen: T9 on the number keys, and a touch keyboard with swipe typing, both with the same suggestion bar.
+- English, Hebrew and Yiddish, with Hebrew final letters put in for you. It learns your words and suggests your contacts' names, and never suggests curses.
+- On the keypad: # changes the mode (T9, abc, 123), * changes the letters (each language, and capitals), 1 types symbols and emoji.
+- Emoji with search, emoji suggested beside words, voice typing, and what you just copied, ready to paste.
 
 **Calmer phone**
 - **App limits:** block chosen apps or make them wait before opening, all day or between two times on the days you pick, however they're opened. Changing limits can need a wait, a PIN or a restart.
@@ -70,7 +81,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 The first time it opens, a short welcome sets it as your home screen and lets you choose how apps are arranged. Other permissions are only asked for when you turn on the feature that needs them (accessibility for App limits and key shortcuts, notification access for filters, contacts for search). Everything is optional.
 
-Requires Android 13 or later.
+Requires Android 11 or later.
 
 ### Feather Dev and betas
 
@@ -88,14 +99,24 @@ To copy your setup into Feather Dev, use **Settings → Backup and restore**: sa
 
 ### Updates
 
-Once a day the app checks this repository's latest release. When there's a newer version, a notification says so and **Settings → Updates** installs it: the app downloads the APK, checks it against the release's checksum, and hands it to Android, which only accepts it if it's signed with the same key. The first time, Android asks you to allow Feather Launcher to install apps.
+Once a day the app checks this repository's releases. When there's a newer version, a notification says so (on Android 13 and newer, once notifications are allowed), **Update available** shows at the top of Settings, and the home screen's menu puts a dot on Settings. Update downloads the APK, checks it against the release's checksum, and hands it to Android, which only accepts it if it's signed with the same key. The first time, Android asks you to allow Feather Launcher to install apps. Once it's installed, the home screen shows what's new, from the notes of every release since the version you had.
+
+To try the whole update on an emulator without GitHub, build two release-signed versions that read releases from your computer, install the older one, and serve the newer one with a `releases` file shaped like GitHub's [list of releases](https://docs.github.com/en/rest/releases/releases#list-releases) (`tag_name`, `published_at`, `body`, and an `assets` entry with `browser_download_url`, `size` and `digest`):
+
+```sh
+./gradlew :app:assembleRelease -PupdateFeed=http://10.0.2.2:8000 -PtestVersion=1.7.1 -PtestCode=150   # install this one
+./gradlew :app:assembleRelease -PupdateFeed=http://10.0.2.2:8000 -PtestVersion=1.8 -PtestCode=151     # serve this one
+python3 -m http.server 8000 --directory my-feed
+```
+
+These options are only for that test: never publish a build made with them.
 
 To publish a release:
 
 1. Raise the version (`val release`) in `app/build.gradle.kts`. The `versionCode` is the number of commits, so it goes up by itself.
 2. Build from an up-to-date `main` with `./gradlew :app:assembleRelease`, signed with the release key (`setup/keystore.properties`). Every release must use the same key, or phones can't update to it.
 3. Create a GitHub release tagged `v` plus the version name (`v1.1`) and attach the APK as `FeatherLauncher-1.1.apk`.
-4. Write the release notes as a changelog of what this version changed, not install steps (those are here): a sentence on what the release is about, then short plain items under **New**, **Changed** and **Fixed**, saying where to find new things (Settings → App limits), and a **Full changelog** link comparing with the last version. The app shows these notes on its update screen.
+4. Write the release notes as a changelog of what this version changed, not install steps (those are here): a sentence on what the release is about, then short plain items under **New**, **Changed** and **Fixed**, saying where to find new things (Settings → App limits), and a **Full changelog** link comparing with the last version. The app shows these notes before and after updating, with New, Changed and Fixed as labels, and leaves out the compare link. Write them for people who don't know what GitHub or an APK is.
 
 ## Bringing in a setup
 
@@ -136,6 +157,8 @@ Only adb can send it. Every part is optional: `categories` and `hidden` replace 
 | `Widgets`, `WidgetView`, `FeatherWidgets`, `NotificationsWidget`, `WidgetStyle`, `Weather` | Other apps' widgets, the widget list, and Feather's own widgets |
 | `WallpaperActivity`, `DarkMode` | Wallpapers and dark mode |
 | `Setup`, `SetupImport` | First-run checklist, and loading a setup over adb |
+| `keyboard` module, `KeyboardPage` | Feather Keyboard (the input method, its views and data) and its settings |
+| `typing` module | The keyboard's engine in plain Kotlin: word lists, T9, suggestions and swipe typing, with tests |
 
 ## License
 
@@ -144,3 +167,11 @@ GNU General Public License v3.0; see [LICENSE](LICENSE). You're free to use, cha
 Contributors sign a [Contributor License Agreement](CLA.md) once, on their first pull request: they keep the copyright to their work and let the maintainer use it under any license. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The [MingCute](https://github.com/Richard9394/MingCute) icons are under the Apache License 2.0 ([docs/MINGCUTE_LICENSE](docs/MINGCUTE_LICENSE)).
+
+Feather Keyboard's word lists and emoji names come from:
+- English: [Traditional T9](https://github.com/sspanak/tt9)'s list (Apache License 2.0), built from [SCOWL](http://wordlist.aspell.net).
+- Hebrew: Traditional T9's list, from [eyaler/hebrew_wordlists](https://github.com/eyaler/hebrew_wordlists) and Hspell (AGPL-3.0).
+- Yiddish: word counts from the [Leipzig Corpora Collection](https://wortschatz.uni-leipzig.de) (CC BY 4.0).
+- Emoji names: the [Unicode CLDR](https://cldr.unicode.org) annotations (Unicode License v3, in `keyboard/src/main/assets/emoji/LICENSE-unicode.txt`).
+
+Details are in [keyboard/dictionaries/README.md](keyboard/dictionaries/README.md).

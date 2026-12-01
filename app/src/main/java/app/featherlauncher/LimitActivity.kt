@@ -234,7 +234,9 @@ class LimitActivity : Activity() {
     }
 
     private fun openApp() {
-        button.removeCallbacks(tick)
+        // Not built yet when the app was already unlocked on arriving (the "is locked"
+        // notification tapped after the limit ended).
+        if (::button.isInitialized) button.removeCallbacks(tick)
         packageManager.getLaunchIntentForPackage(pkg)?.let { launch ->
             runCatching { startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
@@ -250,6 +252,7 @@ class LimitActivity : Activity() {
     override fun onBackPressed() = goHome()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        LastInput.key(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) goHome()
             return true
